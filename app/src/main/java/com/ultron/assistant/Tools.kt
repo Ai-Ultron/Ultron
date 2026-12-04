@@ -125,9 +125,11 @@ object Tools {
     private fun findNumber(ctx: Context, q: String): String? {
         if (q.count { it.isDigit() } >= 5) return q.filter { it.isDigit() || it == '+' }
         if (!has(ctx, Manifest.permission.READ_CONTACTS)) return null
-        val p = ContactsContract.CommonDataKinds.Phone
-        ctx.contentResolver.query(
-            p.CONTENT_URI, arrayOf(p.NUMBER), "${p.DISPLAY_NAME} LIKE ?", arrayOf("%$q%"), null
+                ctx.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
+            arrayOf("%$q%"), null
         )?.use { if (it.moveToFirst()) return it.getString(0) }
         return null
     }
