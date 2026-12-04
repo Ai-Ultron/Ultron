@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Ultron</string>
+    <string name="a11y_desc">Lets Ultron read the screen, tap buttons and type text when you ask it to.</string>
+</resources>
