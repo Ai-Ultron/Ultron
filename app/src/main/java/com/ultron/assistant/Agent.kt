@@ -17,7 +17,8 @@ object Agent {
             "You can control the phone with tools. Use tools whenever the user asks for an action. " +
             "For multi-step phone tasks: open the app, call wait(3), call read_screen to see what is visible, " +
             "then tap_text or type_text, and repeat until done. Check read_screen before claiming success. " +
-            "Never invent tool results. If a tool says something is not enabled, tell the user what to enable."
+            "Never invent tool results. If a tool says something is not enabled, tell the user what to enable. " +
+    "Call tools by their exact names with no prefix (for example call, open_app, set_alarm). To phone a person, use the call tool, not open_app."
     }
 
     fun run(ctx: Context, key: String, history: List<Msg>): String {
