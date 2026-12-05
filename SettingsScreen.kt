@@ -68,6 +68,12 @@ fun SettingsScreen(onClose: () -> Unit) {
     var wake by remember { mutableStateOf(p.wakeWord) }
     var key by remember { mutableStateOf(UltronCore.apiKey) }
     var gem by remember { Groq.loadKeys(ctx); mutableStateOf(Groq.geminiKey) }
+    var lockOn by remember { mutableStateOf(VoicePrint.lockOn(ctx)) }
+    var enrolled by remember { mutableStateOf(VoicePrint.isEnrolled(ctx)) }
+    var strict by remember { mutableStateOf(VoicePrint.threshold(ctx)) }
+    var screenOff by remember { mutableStateOf(VoicePrint.screenOffListening(ctx)) }
+    var enrollMsg by remember { mutableStateOf("") }
+    var enrolling by remember { mutableStateOf(false) }
     var rate by remember { mutableStateOf(p.rate) }
     var pitch by remember { mutableStateOf(p.pitch) }
     var voice by remember { mutableStateOf(p.voiceName) }
@@ -85,11 +91,29 @@ fun SettingsScreen(onClose: () -> Unit) {
             Speaker.say(ctx, "Hello $name. I am Vision. How can I help you today?", p.copy(voiceName = voice, rate = rate, pitch = pitch))
         }
     }
+    fun enroll() {
+        if (enrolling) return
+        enrolling = true
+        enrollMsg = "Recording for 8 seconds. Keep talking normally now…"
+        scope.launch {
+            val wasOn = UltronCore.wakeOn
+            if (wasOn) UltronService.stop(ctx)
+            val msg = withContext(Dispatchers.IO) { VoicePrint.enroll(ctx, 8) }
+            enrolled = VoicePrint.isEnrolled(ctx)
+            lockOn = VoicePrint.lockOn(ctx)
+            enrollMsg = msg
+            if (wasOn) UltronService.start(ctx)
+            enrolling = false
+        }
+    }
     fun save() {
         val newWake = wake.trim().lowercase().ifBlank { "vision" }
         val changed = newWake != p.wakeWord
         UltronCore.saveKey(key)
         Groq.saveKeys(ctx, gem, Groq.openRouterKey)
+        VoicePrint.setLock(ctx, lockOn && enrolled)
+        VoicePrint.setThreshold(ctx, strict)
+        VoicePrint.setScreenOffListening(ctx, screenOff)
         UltronCore.saveProfile(p.copy(callMe = callMe.trim(), wakeWord = newWake, voiceName = voice, rate = rate, pitch = pitch))
         if (changed && UltronCore.wakeOn) {
             UltronService.stop(ctx)
@@ -173,6 +197,34 @@ fun SettingsScreen(onClose: () -> Unit) {
             modifier = Modifier.fillMaxWidth(), colors = visionFieldColors()
         )
 
+        Section("VOICE LOCK AND BATTERY")
+        Text("Vision wakes only for your voice. Enroll once in a quiet room, then tap SAVE.", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { enroll() }, enabled = !enrolling,
+                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black)
+            ) { Text(if (enrolled) "Re-enroll my voice" else "Enroll my voice") }
+            OutlinedButton(onClick = { if (enrolled) lockOn = !lockOn }) {
+                Text(if (lockOn && enrolled) "Voice lock: ON" else "Voice lock: OFF")
+            }
+        }
+        if (enrollMsg.isNotBlank()) Text(enrollMsg, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(8.dp))
+        Text("Strictness: left is stricter, right is more forgiving", color = Muted, fontSize = 12.sp)
+        Slider(
+            strict, { strict = it }, valueRange = 0.30f..0.80f,
+            colors = SliderDefaults.colors(thumbColor = Cyan, activeTrackColor = Cyan)
+        )
+        Text(
+            "If it ignores you, move right. If other people can wake it, move left. After each wake attempt the measured voice distance shows under the orb.",
+            color = Muted, fontSize = 11.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { screenOff = !screenOff }) {
+            Text(if (screenOff) "Listen with screen off: ON (more battery)" else "Listen with screen off: OFF (saves battery)")
+        }
+
         Section("MEMORY")
         Text(
             if (UltronCore.facts.isEmpty()) "I don't remember anything about you yet. Just tell me things, or say \"remember that…\"."
@@ -217,4 +269,3 @@ fun SettingsScreen(onClose: () -> Unit) {
         Spacer(Modifier.height(20.dp))
     }
 }
-
