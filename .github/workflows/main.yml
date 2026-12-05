@@ -18,6 +18,7 @@ jobs:
           for f in ic_launcher_foreground.xml ic_mic.xml; do [ -f "$f" ] && mv -f "$f" $R/drawable/; done
           [ -f ic_launcher.xml ] && mv -f ic_launcher.xml $R/mipmap-anydpi-v26/
           [ -f accessibility_config.xml ] && mv -f accessibility_config.xml $R/xml/
+          [ -f voice_interaction_service.xml ] && mv -f voice_interaction_service.xml $R/xml/
           cat > build.gradle.kts <<'EOT'
           plugins {
               id("com.android.application") version "8.5.2" apply false
