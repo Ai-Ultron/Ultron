@@ -81,6 +81,12 @@ jobs:
           mkdir -p app/src/main/assets
           rm -rf app/src/main/assets/model
           mv vosk-model-small-en-us-0.15 app/src/main/assets/model
+      - name: Download speaker (voice-match) model
+        run: |
+          curl -L --fail -o spk.zip https://alphacephei.com/vosk/models/vosk-model-spk-0.4.zip
+          unzip -q spk.zip
+          rm -rf app/src/main/assets/spk-model
+          mv vosk-model-spk-0.4 app/src/main/assets/spk-model
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: 8.7
