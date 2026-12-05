@@ -52,7 +52,7 @@ object Groq {
     private const val GEMINI_MODEL = "gemini-2.5-flash"
     private const val OPENROUTER_MODEL = "openai/gpt-oss-120b:free"
 
-    private const val MAX_TOOL_RESULT_CHARS = 1200
+    private const val MAX_TOOL_RESULT_CHARS = 1500
     private const val MAX_PATIENT_WAIT_MS = 8000L
 
     var geminiKey: String = ""
@@ -86,9 +86,13 @@ object Groq {
         val msgs = slim(trim(messages, 6))
         val hard = isHard(msgs)
 
+        // A specific model (for example "groq/compound-mini" used by web search) is used as asked, with no swapping.
+        val pinned = model != MODEL
         val list = mutableListOf<Provider>()
         if (key.isNotBlank()) {
-            if (hard) {
+            if (pinned) {
+                list += Provider("Groq", GROQ_URL, key, model, true)
+            } else if (hard) {
                 list += Provider("Groq", GROQ_URL, key, model, true)
                 list += Provider("Groq", GROQ_URL, key, GROQ_ALT, true)
             } else {
@@ -97,8 +101,8 @@ object Groq {
                 list += Provider("Groq", GROQ_URL, key, GROQ_ALT, true)
             }
         }
-        if (geminiKey.isNotBlank()) list += Provider("Gemini", GEMINI_URL, geminiKey, GEMINI_MODEL, false)
-        if (openRouterKey.isNotBlank()) list += Provider("OpenRouter", OPENROUTER_URL, openRouterKey, OPENROUTER_MODEL, false)
+        if (!pinned && geminiKey.isNotBlank()) list += Provider("Gemini", GEMINI_URL, geminiKey, GEMINI_MODEL, false)
+        if (!pinned && openRouterKey.isNotBlank()) list += Provider("OpenRouter", OPENROUTER_URL, openRouterKey, OPENROUTER_MODEL, false)
 
         var lastErr = "No AI provider available. Add a Groq key in Settings."
         for (pass in 0..1) {
@@ -227,5 +231,3 @@ object Groq {
         return out
     }
 }
-
-
