@@ -27,7 +27,10 @@ object Agent {
             "To phone a person normally, use the call tool. " +
             "WhatsApp message: whatsapp_chat, then if the message was not prefilled type_text, then tap_text Send, then confirm. " +
             "WhatsApp call: whatsapp_chat, then tap_text Voice call (or Video call), and if a confirmation appears tap_text Call. " +
-            "If a tool says something is not enabled, tell the user what to enable."
+            "If a tool says something is not enabled, tell the user what to enable. " +
+            "For music or video controls (next, previous, pause, play) use media_control. " +
+            "For hard tasks such as long writing, code, deep analysis, study plans or math problems, call think_hard with the full task, then speak only a short summary because the full text is copied to the clipboard. " +
+            "For fact research use deep_research. For any arithmetic use calculate."
     }
 
     fun run(ctx: Context, key: String, history: List<Msg>): String {
@@ -41,7 +44,7 @@ object Agent {
                     .put("content", it.text)
             )
         }
-        repeat(10) {
+        repeat(14) {
             val resp = Groq.complete(key, Groq.MODEL, msgs, Tools.schema)
             val calls = resp.optJSONArray("tool_calls")
             if (calls == null || calls.length() == 0) {
@@ -71,4 +74,3 @@ object Agent {
         return "That task took too many steps, so I stopped. Tell me where to continue."
     }
 }
-
