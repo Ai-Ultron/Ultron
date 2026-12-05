@@ -67,6 +67,7 @@ fun SettingsScreen(onClose: () -> Unit) {
     var callMe by remember { mutableStateOf(p.callMe) }
     var wake by remember { mutableStateOf(p.wakeWord) }
     var key by remember { mutableStateOf(UltronCore.apiKey) }
+    var gem by remember { Groq.loadKeys(ctx); mutableStateOf(Groq.geminiKey) }
     var rate by remember { mutableStateOf(p.rate) }
     var pitch by remember { mutableStateOf(p.pitch) }
     var voice by remember { mutableStateOf(p.voiceName) }
@@ -88,6 +89,7 @@ fun SettingsScreen(onClose: () -> Unit) {
         val newWake = wake.trim().lowercase().ifBlank { "vision" }
         val changed = newWake != p.wakeWord
         UltronCore.saveKey(key)
+        Groq.saveKeys(ctx, gem, Groq.openRouterKey)
         UltronCore.saveProfile(p.copy(callMe = callMe.trim(), wakeWord = newWake, voiceName = voice, rate = rate, pitch = pitch))
         if (changed && UltronCore.wakeOn) {
             UltronService.stop(ctx)
@@ -163,6 +165,14 @@ fun SettingsScreen(onClose: () -> Unit) {
             modifier = Modifier.fillMaxWidth(), colors = visionFieldColors()
         )
 
+        Section("BACKUP AI KEY (OPTIONAL)")
+        Text("Free Gemini key from aistudio.google.com. Used when Groq is rate-limited. Stored only on this phone.", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            gem, { gem = it }, singleLine = true, placeholder = { Text("AIza...") },
+            modifier = Modifier.fillMaxWidth(), colors = visionFieldColors()
+        )
+
         Section("MEMORY")
         Text(
             if (UltronCore.facts.isEmpty()) "I don't remember anything about you yet. Just tell me things, or say \"remember that…\"."
@@ -207,3 +217,4 @@ fun SettingsScreen(onClose: () -> Unit) {
         Spacer(Modifier.height(20.dp))
     }
 }
+
