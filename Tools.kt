@@ -1,7 +1,13 @@
 package com.ultron.assistant
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.provider.CalendarContract
+import android.view.KeyEvent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
@@ -56,6 +62,14 @@ object Tools {
         put(fn("tap_text", "Tap a button or item on screen that shows this text", Triple("text", "string", "Visible text or label")))
         put(fn("type_text", "Type text into the focused input field", Triple("text", "string", "Text to type")))
         put(fn("scroll", "Scroll the current screen", Triple("direction", "string", "down or up")))
+        put(fn("media_control", "Control music or video playback in any app", Triple("action", "string", "play, pause, play_pause, next, previous or stop")))
+        put(fn("think_hard", "Solve a hard task with the strongest model: long writing, code, math, planning, analysis. The full result is copied to the clipboard.", Triple("task", "string", "The complete task with every detail")))
+        put(fn("deep_research", "Research a topic on the web in depth and return the key findings", Triple("topic", "string", "Topic or question")))
+        put(fn("calculate", "Calculate a math expression exactly", Triple("expression", "string", "For example (12.5*8)/3")))
+        put(fn("battery_status", "Battery level and charging state of this phone"))
+        put(fn("copy_text", "Copy text to the clipboard", Triple("text", "string", "Text to copy")))
+        put(fn("share_text", "Open the share sheet with some text", Triple("text", "string", "Text to share")))
+        put(fn("add_calendar_event", "Open the calendar with a new event prefilled", Triple("title", "string", "Event title"), Triple("start", "string", "Start as YYYY-MM-DD HH:MM in 24 hour local time"), Triple("minutes", "integer", "Duration in minutes")))
     }
 
     fun run(ctx: Context, name: String, a: JSONObject): String = when (name) {
@@ -96,6 +110,18 @@ object Tools {
         "tap_text" -> withScreen(UltronAccessibility.instance?.tapText(a.optString("text")) ?: NO_A11Y, 1500L)
         "type_text" -> withScreen(UltronAccessibility.instance?.typeText(a.optString("text")) ?: NO_A11Y, 1200L)
         "scroll" -> withScreen(UltronAccessibility.instance?.scroll(a.optString("direction") != "up") ?: NO_A11Y, 1000L)
+        "media_control" -> media(ctx, a.optString("action"))
+        "think_hard" -> thinkHard(ctx, a.optString("task"))
+        "deep_research" -> research(a.optString("topic"))
+        "calculate" -> calc(a.optString("expression"))
+        "battery_status" -> battery(ctx)
+        "copy_text" -> { copy(ctx, a.optString("text")); "Copied to the clipboard." }
+        "share_text" -> launch(
+            ctx, Intent.createChooser(
+                Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a.optString("text")), "Share"
+            )
+        )
+        "add_calendar_event" -> calendar(ctx, a.optString("title"), a.optString("start"), a.optInt("minutes", 60))
         else -> "Unknown tool: $name"
     }
 
@@ -207,6 +233,85 @@ object Tools {
         return wiki(q)
     }
 
+    private fun media(ctx: Context, action: String): String {
+        val code = when (action.lowercase().trim()) {
+            "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+            "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            "play_pause", "toggle" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous", "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "stop" -> KeyEvent.KEYCODE_MEDIA_STOP
+            else -> return "Unknown media action \"$action\"."
+        }
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        return "Sent $action to the active media app."
+    }
+
+    private fun copy(ctx: Context, text: String) {
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Vision", text))
+    }
+
+    /** Sends a hard task to the strongest available model (Gemini first if you saved a key). */
+    private fun thinkHard(ctx: Context, task: String): String {
+        if (task.isBlank()) return "No task was given."
+        val m = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", "You are an expert assistant. Do the task fully, carefully and correctly. Be thorough and well structured."))
+            .put(JSONObject().put("role", "user").put("content", task))
+        val r = try {
+            Groq.complete(UltronCore.apiKey, Groq.MODEL, m, null, deep = true)
+        } catch (e: Exception) {
+            return "Could not finish the task: ${e.message}"
+        }
+        val text = if (r.isNull("content")) "" else r.getString("content").trim()
+        if (text.isBlank()) return "The model returned nothing. Try again."
+        copy(ctx, text)
+        return "DONE. The full result (${text.length} characters) is copied to the clipboard. Start of it: ${text.take(1000)}"
+    }
+
+    private fun research(topic: String): String {
+        runCatching {
+            val m = JSONArray().put(
+                JSONObject().put("role", "user").put(
+                    "content", "Research this thoroughly on the web. Give the key facts, numbers and dates, and note any disagreement between sources. Plain text, under 220 words: $topic"
+                )
+            )
+            val r = Groq.complete(UltronCore.apiKey, "groq/compound", m)
+            if (!r.isNull("content")) return r.getString("content")
+        }
+        return webSearch(topic)
+    }
+
+    private fun calc(expr: String): String = try {
+        val v = MathParser(expr.replace(" ", "").replace("×", "*").replace("÷", "/").replace(",", "")).parse()
+        if (v.isNaN() || v.isInfinite()) "The result is undefined."
+        else java.math.BigDecimal(v).round(java.math.MathContext(12)).stripTrailingZeros().toPlainString()
+    } catch (e: Exception) {
+        "Could not calculate: ${e.message}"
+    }
+
+    private fun battery(ctx: Context): String {
+        val i = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return "Battery information is unavailable."
+        val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+        val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        return "Battery is at ${level * 100 / scale} percent and ${if (charging) "charging" else "not charging"}."
+    }
+
+    private fun calendar(ctx: Context, title: String, start: String, minutes: Int): String {
+        val begin = runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse(start.trim())?.time }.getOrNull()
+            ?: return "Could not read the start time. Use YYYY-MM-DD HH:MM."
+        val end = begin + minutes.coerceIn(5, 1440) * 60000L
+        val i = Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.Events.TITLE, title)
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
+        return withScreen(launch(ctx, i) + " The calendar is open with the event prefilled; tap_text Save to finish.", 2000L)
+    }
+
     private fun wiki(q: String): String {
         val s = JSONObject(Http.get("https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${Http.enc(q)}&format=json&srlimit=1"))
             .getJSONObject("query").getJSONArray("search")
@@ -214,5 +319,68 @@ object Tools {
         val title = s.getJSONObject(0).getString("title")
         val sum = JSONObject(Http.get("https://en.wikipedia.org/api/rest_v1/page/summary/${Http.enc(title)}")).optString("extract")
         return "$title: $sum"
+    }
+}
+
+/** Small exact calculator: numbers, + - * / % ^ and parentheses. */
+private class MathParser(private val s: String) {
+    private var pos = 0
+
+    fun parse(): Double {
+        val v = expr()
+        if (pos != s.length) throw IllegalArgumentException("Unexpected '${s[pos]}'")
+        return v
+    }
+
+    private fun peek(): Char = if (pos < s.length) s[pos] else '\u0000'
+
+    private fun expr(): Double {
+        var v = term()
+        while (peek() == '+' || peek() == '-') {
+            val op = s[pos++]
+            val r = term()
+            v = if (op == '+') v + r else v - r
+        }
+        return v
+    }
+
+    private fun term(): Double {
+        var v = unary()
+        while (peek() == '*' || peek() == '/' || peek() == '%') {
+            val op = s[pos++]
+            val r = unary()
+            v = when (op) {
+                '*' -> v * r
+                '/' -> v / r
+                else -> v % r
+            }
+        }
+        return v
+    }
+
+    private fun unary(): Double {
+        if (peek() == '-') { pos++; return -unary() }
+        if (peek() == '+') { pos++; return unary() }
+        return power()
+    }
+
+    private fun power(): Double {
+        val b = atom()
+        if (peek() == '^') { pos++; return Math.pow(b, unary()) }
+        return b
+    }
+
+    private fun atom(): Double {
+        if (peek() == '(') {
+            pos++
+            val v = expr()
+            if (peek() != ')') throw IllegalArgumentException("Missing )")
+            pos++
+            return v
+        }
+        val st = pos
+        while (peek().isDigit() || peek() == '.') pos++
+        if (st == pos) throw IllegalArgumentException("A number was expected")
+        return s.substring(st, pos).toDouble()
     }
 }
