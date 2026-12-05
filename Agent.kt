@@ -31,9 +31,10 @@ object Agent {
     }
 
     fun run(ctx: Context, key: String, history: List<Msg>): String {
+        Groq.loadKeys(ctx)
         val msgs = JSONArray()
         msgs.put(JSONObject().put("role", "system").put("content", system()))
-        history.takeLast(16).forEach {
+        history.takeLast(8).forEach {
             msgs.put(
                 JSONObject()
                     .put("role", if (it.fromUser) "user" else "assistant")
@@ -70,3 +71,4 @@ object Agent {
         return "That task took too many steps, so I stopped. Tell me where to continue."
     }
 }
+
