@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.media.AudioManager
@@ -53,6 +55,21 @@ class UltronService : Service() {
     private var listening = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var overlay: View? = null
+    private var screenOn = true
+    private var batteryLow = false
+
+    /** Pauses the microphone when the screen turns off or the battery gets low, resumes after. */
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            when (i?.action) {
+                Intent.ACTION_SCREEN_ON -> screenOn = true
+                Intent.ACTION_SCREEN_OFF -> screenOn = false
+                Intent.ACTION_BATTERY_LOW -> batteryLow = true
+                Intent.ACTION_BATTERY_OKAY -> batteryLow = false
+            }
+            updateWake()
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -77,13 +94,21 @@ class UltronService : Service() {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } else startForeground(1, n)
 
-        wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ultron:wake").apply { acquire() }
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ultron:wake")
+        screenOn = pm.isInteractive
         addOverlay()
 
         wake = WakeWord(this, UltronCore.profile.wakeWord) { main.post { beginListening() } }
-        wake.start()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_BATTERY_LOW)
+            addAction(Intent.ACTION_BATTERY_OKAY)
+        }
+        ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         UltronCore.wakeOn = true
+        updateWake()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -92,6 +117,7 @@ class UltronService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(receiver) }
         wake.stop()
         recognizer?.destroy()
         scope.cancel()
@@ -116,6 +142,25 @@ class UltronService : Service() {
             (getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(v, lp)
             overlay = v
         }
+    }
+
+    private fun wakeAllowed(): Boolean =
+        !batteryLow && (screenOn || VoicePrint.screenOffListening(this))
+
+    /** Starts or stops the wake-word microphone depending on screen, battery and your setting. */
+    private fun updateWake() {
+        if (!::wake.isInitialized || listening) return
+        if (wakeAllowed()) startWake() else stopWake()
+    }
+
+    private fun startWake() {
+        wakeLock?.let { if (!it.isHeld) it.acquire() }
+        wake.start()
+    }
+
+    private fun stopWake() {
+        wake.stop()
+        wakeLock?.let { if (it.isHeld) it.release() }
     }
 
     private fun beginListening() {
@@ -170,6 +215,6 @@ class UltronService : Service() {
         UltronCore.state = UState.IDLE
         recognizer?.destroy()
         recognizer = null
-        wake.start()
+        updateWake()
     }
 }
