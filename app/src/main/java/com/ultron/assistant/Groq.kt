@@ -24,9 +24,9 @@ object Groq {
     /** Returns the assistant "message" object (may contain tool_calls). */
     fun complete(key: String, model: String, messages: JSONArray, tools: JSONArray? = null): JSONObject {
         val body = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.5)
-        if (model.startsWith("openai/gpt-oss")) body.put("reasoning_effort", "low")
+        if (model.startsWith("openai/gpt-oss")) body.put("reasoning_effort", "medium")
         var last = ""
-        for (attempt in 0..1) {
+        for (attempt in 0..2) {
             val (code, text) = post(key, body)
             if (code in 200..299) {
                 return JSONObject(text).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
