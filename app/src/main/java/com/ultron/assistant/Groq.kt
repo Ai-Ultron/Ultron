@@ -19,12 +19,12 @@ object Http {
 
 object Groq {
     private const val API_URL = "https://api.groq.com/openai/v1/chat/completions"
-    const val MODEL = "llama-3.3-70b-versatile"
+    const val MODEL = "openai/gpt-oss-120b"
 
     /** Returns the assistant "message" object (may contain tool_calls). */
     fun complete(key: String, model: String, messages: JSONArray, tools: JSONArray? = null): JSONObject {
         val body = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.5)
-        if (tools != null) body.put("tools", tools).put("tool_choice", "auto")
+        if (model.startsWith("openai/gpt-oss")) body.put("reasoning_effort", "low")
         var last = ""
         for (attempt in 0..1) {
             val (code, text) = post(key, body)
