@@ -82,9 +82,9 @@ object Groq {
 
     /** Returns the assistant "message" object (may contain tool_calls). */
     @Synchronized
-    fun complete(key: String, model: String, messages: JSONArray, tools: JSONArray? = null): JSONObject {
+    fun complete(key: String, model: String, messages: JSONArray, tools: JSONArray? = null, deep: Boolean = false): JSONObject {
         val msgs = slim(trim(messages, 6))
-        val hard = isHard(msgs)
+        val hard = deep || isHard(msgs)
 
         // A specific model (for example "groq/compound-mini" used by web search) is used as asked, with no swapping.
         val pinned = model != MODEL
@@ -104,6 +104,13 @@ object Groq {
         if (!pinned && geminiKey.isNotBlank()) list += Provider("Gemini", GEMINI_URL, geminiKey, GEMINI_MODEL, false)
         if (!pinned && openRouterKey.isNotBlank()) list += Provider("OpenRouter", OPENROUTER_URL, openRouterKey, OPENROUTER_MODEL, false)
 
+        // Heavy tasks: prefer Gemini first when a key is saved (much higher free limits than Groq).
+        if (deep) {
+            val gi = list.indexOfFirst { it.name == "Gemini" }
+            if (gi > 0) list.add(0, list.removeAt(gi))
+        }
+        val outTokens = if (deep) 3500 else 1200
+
         var lastErr = "No AI provider available. Add a Groq key in Settings."
         for (pass in 0..1) {
             val now = System.currentTimeMillis()
@@ -113,7 +120,7 @@ object Groq {
                 while (tries < 2) {
                     tries++
                     val (code, text) = try {
-                        post(p, buildBody(p, msgs, tools, hard))
+                        post(p, buildBody(p, msgs, tools, hard, outTokens))
                     } catch (e: Exception) {
                         0 to (e.message ?: "network error")
                     }
@@ -143,15 +150,15 @@ object Groq {
         error(lastErr)
     }
 
-    private fun buildBody(p: Provider, msgs: JSONArray, tools: JSONArray?, hard: Boolean): JSONObject {
+    private fun buildBody(p: Provider, msgs: JSONArray, tools: JSONArray?, hard: Boolean, maxOut: Int): JSONObject {
         val body = JSONObject()
             .put("model", p.model)
             .put("messages", msgs)
             .put("temperature", 0.5)
         // Groq counts the max output size toward your tokens-per-minute estimate, so keep it modest.
-        if (p.isGroq) body.put("max_completion_tokens", 1200) else body.put("max_tokens", 1500)
+        if (p.isGroq) body.put("max_completion_tokens", maxOut) else body.put("max_tokens", maxOf(maxOut, 1500))
         if (p.isGroq && p.model.startsWith("openai/gpt-oss")) {
-            body.put("reasoning_effort", if (hard) "medium" else "low")
+            body.put("reasoning_effort", if (maxOut > 2000) "high" else if (hard) "medium" else "low")
         }
         if (tools != null) body.put("tools", tools).put("tool_choice", "auto")
         return body
